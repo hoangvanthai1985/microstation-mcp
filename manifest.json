@@ -1,0 +1,28 @@
+{
+  "manifest_version": "0.3",
+  "name": "microstation-mcp",
+  "display_name": "MicroStation 2025",
+  "version": "1.2.1",
+  "description": "Điều khiển MicroStation 2025 bằng ngôn ngữ tự nhiên: vẽ, sửa, đo, thống kê, in PDF, tách diện tích GPMB, rải cọc, tham chiếu, khối 3D.",
+  "author": { "name": "Local build" },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/MstnMcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/MstnMcp.exe",
+      "args": [],
+      "env": {
+        "MSTN_DIR": "${user_config.mstn_dir}",
+        "MSTN_MCP_READONLY": "${user_config.read_only}",
+        "MSTN_MCP_ALLOW_CODE": "${user_config.allow_code}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "compatibility": { "platforms": ["win32"] },
+  "user_config": {
+    "mstn_dir": { "type": "directory", "title": "Thư mục cài MicroStation", "description": "Thư mục chứa microstation.exe", "required": false, "default": "C:\\Program Files\\Bentley\\MicroStation 2025\\MicroStation" },
+    "read_only": { "type": "boolean", "title": "Chế độ chỉ đọc", "description": "Chỉ cho đọc bản vẽ, không cho sửa", "required": false, "default": false },
+    "allow_code": { "type": "boolean", "title": "Cho phép chạy mã (C#, VBA, Python)", "description": "Mã chạy với toàn quyền của tài khoản Windows. Chỉ bật khi cần.", "required": false, "default": false }
+  }
+}
