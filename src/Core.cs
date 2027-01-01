@@ -43,7 +43,7 @@ namespace MstnMcp
 
     static class Program
     {
-        public const string Version = "1.2.1";
+        public const string Version = "1.2.2";
         public static readonly Dictionary<string, Tool> Tools = new Dictionary<string, Tool>();
         public static bool ReadOnly, AllowCode;
         static Stream _out;

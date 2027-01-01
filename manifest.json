@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "microstation-mcp",
   "display_name": "MicroStation 2025",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Điều khiển MicroStation 2025 bằng ngôn ngữ tự nhiên: vẽ, sửa, đo, thống kê, in PDF, tách diện tích GPMB, rải cọc, tham chiếu, khối 3D.",
   "author": { "name": "Local build" },
   "server": {

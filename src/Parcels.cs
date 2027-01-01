@@ -53,6 +53,20 @@ namespace MstnMcp
             foreach (Face f in pos) { foreach (Face g in new[] { f }.Concat(f.Holes)) { if (g.Pts.Length > 0 && !g.Done) { g.Pts = g.Pts.Select(p => new V2(p.X + ox, p.Y + oy)).ToArray(); g.Box(); g.Done = true; } } }
             return pos;
         }
+        // Tim cho trong cho hop chu w x h trong mien: nam tron trong mien, khong de len cac hop da co, cang xa bien va hop khac cang tot
+        public static V2 PlaceBox(Face f, double w, double h, List<double[]> obs)
+        {
+            V2 best = f.Inner(); double bs = double.NegativeInfinity; double W = f.x1 - f.x0, H = f.y1 - f.y0; var near = obs.Where(o => o[0] < f.x1 + w && o[2] > f.x0 - w && o[1] < f.y1 + h && o[3] > f.y0 - h).ToList(); int nx = Math.Max(12, Math.Min(60, (int)(W / (w / 4)))), ny = Math.Max(12, Math.Min(60, (int)(H / (h / 3))));
+            var edges = new List<V2[]> { f.Pts }.Concat(f.Holes.Select(q => q.Pts)).ToList(); var cand = new List<V2> { best }; for (int i = 0; i <= nx; i++) for (int j = 0; j <= ny; j++) cand.Add(new V2(f.x0 + W * i / nx, f.y0 + H * j / ny));
+            foreach (V2 c in cand)
+            {
+                if (!f.Has(c)) continue; int outs = 0; for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) if ((i != 0 || j != 0) && !f.Has(new V2(c.X + i * w / 2, c.Y + j * h / 2))) outs++;
+                double ov = 0, gap = Math.Min(W, H); foreach (double[] o in near) { double ox = Math.Min(c.X + w / 2, o[2]) - Math.Max(c.X - w / 2, o[0]), oy = Math.Min(c.Y + h / 2, o[3]) - Math.Max(c.Y - h / 2, o[1]); if (ox > 0 && oy > 0) ov += ox * oy / (w * h); else gap = Math.Min(gap, Math.Max(-ox, -oy)); }
+                double ed = double.MaxValue; foreach (V2[] r in edges) for (int i = 0, j = r.Length - 1; i < r.Length; j = i++) ed = Math.Min(ed, SegDist(c, r[j], r[i])); double sc = -ov * 100 - outs * 12 + Math.Min(ed, w) / w * 3 + Math.Min(gap, h) / h * 2; if (sc > bs) { bs = sc; best = c; }
+            }
+            return best;
+        }
+        static double SegDist(V2 p, V2 a, V2 b) { double dx = b.X - a.X, dy = b.Y - a.Y, L = dx * dx + dy * dy, t = L < 1e-18 ? 0 : Math.Max(0, Math.Min(1, ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / L)); double ex = a.X + t * dx - p.X, ey = a.Y + t * dy - p.Y; return Math.Sqrt(ex * ex + ey * ey); }
         static void OnSeg(double[] s, double x, double y, List<double> c, double tol) { double dx = s[2] - s[0], dy = s[3] - s[1], L2 = dx * dx + dy * dy, u = ((x - s[0]) * dx + (y - s[1]) * dy) / L2; if (u <= 0 || u >= 1) return; double ex = s[0] + u * dx - x, ey = s[1] + u * dy - y; if (ex * ex + ey * ey <= tol * tol) c.Add(u); }
 
         public class Split { public Face Parcel; public List<Face> In = new List<Face>(), Out = new List<Face>(); public double AIn, AOut; public List<int> Labels = new List<int>(); }
@@ -74,7 +88,7 @@ namespace MstnMcp
             var r = new List<V2[]>(); foreach (Element e in els)
             {
                 Point3d[] v = null; if (e.IsTextElement() || e.IsTextNodeElement() || e.IsDimensionElement()) continue; if (e.IsCellElement()) { r.AddRange(Lines2(List(e.AsCellElement().GetSubElements()), tol)); continue; }
-                v = Try(() => Verts(e)) as Point3d[]; if (v == null || e.IsComplexElement()) v = Try(() => (Point3d[])e.ConstructVertexList(tol)) as Point3d[]; if (v == null || v.Length < 2) continue; var l = v.Select(p => new V2(p.X, p.Y)).ToList(); if (e.IsClosedElement() && (Math.Abs(l[0].X - l[l.Count - 1].X) + Math.Abs(l[0].Y - l[l.Count - 1].Y)) > 1e-9) l.Add(l[0]); r.Add(l.ToArray());
+                v = Try(() => Verts(e)) as Point3d[]; if (v == null || e.IsComplexElement()) v = Try(() => (Point3d[])e.ConstructVertexList(Math.Min(tol, 0.001))) as Point3d[]; if (v == null || v.Length < 2) continue; var l = v.Select(p => new V2(p.X, p.Y)).ToList(); if (e.IsClosedElement() && (Math.Abs(l[0].X - l[l.Count - 1].X) + Math.Abs(l[0].Y - l[l.Count - 1].Y)) > 1e-9) l.Add(l[0]); r.Add(l.ToArray());
             }
             return r;
         }
@@ -89,7 +103,8 @@ namespace MstnMcp
                 var old = Has(a, "color_levels") ? Fills(Scan(new D { { "levels", a["color_levels"] }, { "types", new object[] { "Shape", "ComplexShape", "Ellipse", "CellHeader" } } }, 100000), tol) : null; var rules = Arr(a, "fill_rules").Select(o => o as D).Where(o => o != null).ToList(); if (rules.Count > 0 && !(txt || fin || fout)) Key("mark"); var jobs = new List<KeyValuePair<Face, object>>();
                 Action<Face, object> paint = (f, col) => { if (f.Net < mn) return; Element e = Shape(f.Pts.Select(p => Pt(p.X, p.Y)).ToArray(), MsdFillMode.Filled); e.Level = FindLevel(S(a, "fill_level", "MCP_TO_MAU"), true); e.Color = Color(col); e.AsClosedElement().FillColor = Color(col); if (Has(a, "transparency")) e.Transparency = N(a, "transparency"); try { e.DisplayPriority = -100; } catch (Exception) { } Model.AddElement(e); e.Redraw(); g0++; };
                 Action<List<Face>, string> fill = (l, k) => { foreach (Face f in l) jobs.Add(new KeyValuePair<Face, object>(f, a[k])); };
-                Action<List<Face>, double> put = (l, ar) => { if (ar < mn) return; Face f = l.OrderByDescending(x => x.Net).First(); V2 c = f.Inner(); D t = TArg(h, "CenterCenter", a); t["level"] = S(a, "area_level", "MCP_DIEN_TICH"); PutText("(" + ar.ToString(ff, CultureInfo.InvariantCulture) + ")", Pt(c.X, c.Y - (B(a, "offset_text", true) ? h * 1.8 : 0)), 0, t); };
+                var boxes = new List<double[]>(); if (txt) foreach (Element e in Scan(new D { { "types", new object[] { "Text", "TextNode" } } }, 300000)) { try { Range3d g = e.Range; double m = (g.High.Y - g.Low.Y) * 0.18; boxes.Add(new[] { g.Low.X, g.Low.Y + m, g.High.X, g.High.Y - m }); } catch (Exception) { } }
+                Action<List<Face>, double> put = (l, ar) => { if (ar < mn) return; Face f = l.OrderByDescending(x => x.Net).First(); string st = "(" + ar.ToString(ff, CultureInfo.InvariantCulture) + ")"; double bw = st.Length * h * 0.6, bh = h * 1.25; V2 c = Planar.PlaceBox(f, bw, bh, boxes); boxes.Add(new[] { c.X - bw / 2, c.Y - bh / 2, c.X + bw / 2, c.Y + bh / 2 }); D t = TArg(h, "CenterCenter", a); t["level"] = S(a, "area_level", "MCP_DIEN_TICH"); if (Has(a, "text_color")) t["color"] = a["text_color"]; PutText(st, Pt(c.X, c.Y), 0, t); };
                 foreach (var s in sp)
                 {
                     ti += s.AIn; to += s.AOut; bool two = s.AIn >= mn && s.AOut >= mn; if (two) cut++; if (fin) fill(s.In, "fill_inside"); if (fout) fill(s.Out, "fill_outside"); if (txt && (two || B(a, "write_all"))) { put(s.In, s.AIn); put(s.Out, s.AOut); }
@@ -98,7 +113,7 @@ namespace MstnMcp
                 }
                 foreach (var jb in jobs.OrderByDescending(x => x.Key.Area)) paint(jb.Key, jb.Value); // manh nho ve sau de khong bi che
                 if (Has(a, "csv_path")) Csv(S(a, "csv_path"), rows); return new D { { "parcels", sp.Count }, { "cut_by_boundary", cut }, { "total_inside", Math.Round(ti, dec) }, { "total_outside", Math.Round(to, dec) }, { "fills", g0 }, { "labels_read", lab.Count }, { "rows", rows.Take(I(a, "limit", 50)).ToArray() }, { "csv", S(a, "csv_path") } };
-            }, "parcel_levels:strs!:Level đường thửa", "boundary_levels:strs!:Level ranh GPMB", "label_levels:strs:Level nhãn; chỉ xử lý vùng có nhãn", "label_pattern:str:Regex lọc nhãn, ví dụ số thửa", "tolerance:num:Mặc định 0.01", "max_area:num:Bỏ vùng lớn hơn", "min_part:num:Bỏ mảnh nhỏ hơn (mặc định 0.1)", "write_areas:bool:Ghi diện tích các thửa bị ranh cắt", "write_all:bool:Ghi cho mọi thửa", "text_height:num", "decimals:int:Mặc định 1", "offset_text:bool", "area_level:str", "font:str", "fill_inside:any:Màu tô phần trong", "fill_outside:any:Màu tô phần ngoài", "fill_rules:objs:Tô theo nhãn: [{match: regex nhãn, color, part: all|inside|outside}], lấy luật khớp đầu tiên", "color_levels:strs:Level đang có mảng tô; trả thêm fill_color của từng thửa", "fill_level:str", "transparency:num", "csv_path:str", "limit:int");
+            }, "parcel_levels:strs!:Level đường thửa", "boundary_levels:strs!:Level ranh GPMB", "label_levels:strs:Level nhãn; chỉ xử lý vùng có nhãn", "label_pattern:str:Regex lọc nhãn, ví dụ số thửa", "tolerance:num:Mặc định 0.01", "max_area:num:Bỏ vùng lớn hơn", "min_part:num:Bỏ mảnh nhỏ hơn (mặc định 0.1)", "write_areas:bool:Ghi diện tích các thửa bị ranh cắt", "write_all:bool:Ghi cho mọi thửa", "text_height:num:Chữ tự tránh nhãn có sẵn", "text_color:any", "decimals:int:Mặc định 1", "area_level:str", "font:str", "fill_inside:any:Màu tô phần trong", "fill_outside:any:Màu tô phần ngoài", "fill_rules:objs:Tô theo nhãn: [{match: regex nhãn, color, part: all|inside|outside}], lấy luật khớp đầu tiên", "color_levels:strs:Level đang có mảng tô; trả thêm fill_color của từng thửa", "fill_level:str", "transparency:num", "csv_path:str", "limit:int");
         }
         // Cac mang to dang co: vong kin + mau to
         static List<KeyValuePair<Face, int>> Fills(List<Element> els, double tol)
